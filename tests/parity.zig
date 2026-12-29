@@ -13,7 +13,20 @@ const fields = [_]z.Field{
 };
 const strip = z.Schema{ .object = .{ .fields = &fields } };
 
+const event = z.Schema{ .discriminated = .{ .key = "kind", .members = &.{
+    &.{ .object = .{ .fields = &.{
+        .{ .name = "kind", .schema = &.{ .literal = .{ .string = "start" } } },
+        fields[0],
+    } } },
+    &.{ .object = .{ .extra = .strict, .fields = &.{
+        fields[1],
+        .{ .name = "kind", .schema = &.{ .literal = .{ .string = "stop" } } },
+    } } },
+} } };
+
 const cases = std.StaticStringMap(z.Schema).initComptime(.{
+    .{ "event", event },
+    .{ "events", z.Schema{ .object = .{ .fields = &.{.{ .name = "rows", .schema = &.{ .array = .{ .item = &event } } }} } } },
     .{ "text", text },
     .{ "integer", integer },
     .{ "safe", z.Schema{ .number = .{ .integer = true } } },

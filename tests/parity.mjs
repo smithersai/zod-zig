@@ -14,7 +14,13 @@ const fields = {
   tags: z.array(z.string()).optional(),
 };
 const strip = z.object(fields);
+const event = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("start"), name: text }),
+  z.strictObject({ count: integer.default(5), kind: z.literal("stop") }),
+]);
 const schemas = {
+  event,
+  events: z.object({ rows: z.array(event) }),
   text,
   integer,
   safe: z.number().int(),
@@ -127,6 +133,16 @@ for (const rows of [null, "bad", {}, [], [valid], [valid, { name: "x", note: nul
 for (const bad of [null, [], 0, ...invalid]) {
   for (let index = 0; index <= 3; index++) {
     add("nested", { rows: [...Array(index).fill(valid), bad, { name: "" }] });
+  }
+}
+
+const good = { name: "ok", kind: "start" };
+for (const kind of [undefined, null, true, 0, "", "Start", "start", "stop", "other"]) {
+  for (const value of [undefined, null, "x", "hello", 0, 100, 101, {}, []]) {
+    for (const item of [{ kind, name: value }, { count: value, kind }, { kind, name: value, count: value }]) {
+      add("event", item);
+      add("events", { rows: [good, item] });
+    }
   }
 }
 

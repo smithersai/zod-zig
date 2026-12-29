@@ -230,3 +230,59 @@ test "UTF-16 length is explicit per string and preserves nested issue paths" {
     try t.expectEqual(1, result.outcome.failure.path[0].index);
     try accepts(&.{ .string = .{ .max = 1 } }, "\"🚀\"");
 }
+
+const start_event: z.Schema = .{ .object = .{ .fields = &.{
+    fields[0],
+    .{ .name = "kind", .schema = &.{ .literal = .{ .string = "start" } } },
+} } };
+const stop_event: z.Schema = .{ .object = .{ .fields = &.{
+    .{ .name = "kind", .schema = &.{ .literal = .{ .string = "stop" } } },
+    fields[1],
+} } };
+const event: z.Schema = .{ .discriminated = .{ .key = "kind", .members = &.{ &start_event, &stop_event } } };
+
+test "selection validates only the matched object and applies its defaults" {
+    var result = try z.safeParse(t.allocator, &event, "{\"kind\":\"stop\",\"name\":0}", .{ .max_visits = 3 });
+    defer result.deinit();
+    const obj = result.outcome.success.object;
+    try t.expectEqual(2, obj.count());
+    try t.expectEqual(5.0, obj.get("count").?.float);
+    try t.expect(obj.get("name") == null);
+    try t.expectError(error.VisitLimit, z.safeParse(t.allocator, &event, "{\"kind\":\"stop\"}", .{ .max_visits = 2 }));
+    try t.expectError(error.DepthLimit, z.safeParse(t.allocator, &event, "{}", .{ .max_depth = 0 }));
+}
+
+test "an unknown tag and a bad field have distinct, owned paths" {
+    const list: z.Schema = .{ .array = .{ .item = &event } };
+    const sources = [_]Text{ "{}", "{\"kind\":false}", "{\"kind\":\"other\"}", "{\"kind\":\"start\"}" };
+    for (sources, 0..) |item, i| {
+        var result = blk: {
+            const input = try std.fmt.allocPrint(t.allocator, "[{{\"kind\":\"stop\"}},{s}]", .{item});
+            defer t.allocator.free(input);
+            break :blk try z.safeParse(t.allocator, &list, input, .{});
+        };
+        defer result.deinit();
+        const issue = result.outcome.failure;
+        try t.expectEqual(if (i == 3) z.Code.invalid_type else z.Code.invalid_union, issue.code);
+        try t.expectEqual(2, issue.path.len);
+        try t.expectEqual(1, issue.path[0].index);
+        try t.expectEqualStrings(if (i == 3) "name" else "kind", issue.path[1].key);
+    }
+    try rejects(&event, "null", .invalid_type);
+}
+
+test "malformed member declarations cannot silently select the first matching tag" {
+    const tag = z.Discriminated.tag;
+    try t.expect(tag("kind", &.boolean) == null);
+    try t.expect(tag("unknown", &start_event) == null);
+    try t.expect(tag("name", &start_event) == null);
+    try t.expect(tag("name", &.{ .object = .{ .fields = &.{.{
+        .name = "name",
+        .schema = &.{ .literal = .{ .number = 1 } },
+    }} } }) == null);
+    try t.expect(event.discriminated.select(.null) == null);
+    const duplicate: z.Schema = .{ .discriminated = .{ .key = "kind", .members = &.{ &stop_event, &stop_event } } };
+    try rejects(&duplicate, "{\"kind\":\"stop\"}", .invalid_union);
+    const wrong: z.Schema = .{ .discriminated = .{ .key = "kind", .members = &.{ &stop_event, &.boolean } } };
+    try rejects(&wrong, "{\"kind\":\"stop\"}", .invalid_union);
+}

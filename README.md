@@ -93,6 +93,7 @@ pub fn main(init: std.process.Init) !void {
 | `z.record(z.string(), item)` | `.{ .record = &item }` |
 | `z.tuple([a, b])` | `.{ .tuple = &.{ a, b } }` |
 | `z.union([a, b])` | `.{ .alternatives = &.{ a, b } }` |
+| `z.discriminatedUnion("kind", [a, b])` | `.{ .discriminated = .{ .key = "kind", .members = &.{ &a, &b } } }` |
 | `item.nullable()` | `.{ .nullable = &item }` |
 | `item.optional()` | Set `.optional = true` on the object field |
 | `item.default(false)` | Set `.default = .{ .boolean = false }` on the field |
@@ -104,6 +105,15 @@ values, `.nil`, `.empty_array` and `.empty_object`. Missing optional keys
 stay absent. An explicit `null` is still validated. Strict objects reject
 unrecognized keys, loose objects preserve them and ordinary objects strip
 them. Fields are checked in declaration order.
+
+For a discriminated union, declare each member as an object with a
+required string literal at the same key. Give each tag a distinct value.
+For example, a `"start"` member might require a name, and a `"stop"`
+member a count. A missing or unrecognized tag yields `invalid_union` at
+`kind`. With a recognized tag the selected object controls defaults,
+extra keys and issue paths. A missing name on a start event fails at
+`name`. Only the selected schema consumes validation visits. See the
+[runnable declarations](tests/parity.zig).
 
 ## Behavior and limits
 
@@ -140,8 +150,8 @@ them. Fields are checked in declaration order.
 
 Run the following commands in a fresh checkout with Node.js 24, npm and
 network access for test dependencies. The [differential suite](tests/parity.mjs)
-compares parsed JSON or the first issue code and path. It checks 1,787
-inputs across 13 schemas. A difference exits nonzero and identifies the
+compares parsed JSON or the first issue code and path. It checks 2,295
+inputs across 15 schemas. A difference exits nonzero and identifies the
 case.
 
 ```sh
@@ -150,7 +160,7 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 node tests/parity.mjs
 ```
 
-Expect `Zod parity passed for 1787 inputs across 13 schemas`. Remove
+Expect `Zod parity passed for 2295 inputs across 15 schemas`. Remove
 `tests/node_modules` and `.zig-cache` after the comparison if desired.
 
 ## Adoption and rollback

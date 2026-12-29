@@ -70,6 +70,40 @@ pub const Literal = union(enum) {
     }
 };
 
+/// A set of object schemas with distinct, required string literal tags.
+/// Only the selected object is decoded. Members borrow their declarations.
+pub const Discriminated = struct {
+    key: Text,
+    members: []const *const Schema,
+
+    /// Return the tag of a compatible member, independent of field order.
+    pub fn tag(key: Text, member: *const Schema) ?Text {
+        if (member.* != .object) return null;
+        for (member.object.fields) |field| {
+            if (!std.mem.eql(u8, key, field.name)) continue;
+            if (field.optional or field.default != null or field.schema.* != .literal) return null;
+            const value = field.schema.literal;
+            return if (value == .string) value.string else null;
+        }
+        return null;
+    }
+
+    /// Missing, unknown and ambiguous tags do not select a member.
+    pub fn select(self: Discriminated, input: Json) ?*const Schema {
+        if (input != .object) return null;
+        const value = input.object.get(self.key) orelse return null;
+        if (value != .string) return null;
+        var selected: ?*const Schema = null;
+        for (self.members) |member| {
+            const expected = tag(self.key, member) orelse return null;
+            if (!std.mem.eql(u8, value.string, expected)) continue;
+            if (selected != null) return null;
+            selected = member;
+        }
+        return selected;
+    }
+};
+
 pub const Schema = union(enum) {
     string: Length,
     number: Numeric,
@@ -85,6 +119,7 @@ pub const Schema = union(enum) {
     record: *const Schema,
     /// First successful branch wins. Nested union diagnostics are summarized.
     alternatives: []const Schema,
+    discriminated: Discriminated,
 };
 
 pub const Code = enum {
@@ -344,6 +379,14 @@ const Context = struct {
                 }
                 if (s.* == .array and out.items.len < s.array.length.min) return ctx.fail(.too_small);
                 return .{ .array = out };
+            },
+            .discriminated => |group| {
+                if (v != .object) return ctx.fail(.invalid_type);
+                const member = group.select(v) orelse {
+                    try ctx.descend(.{ .key = group.key });
+                    return ctx.fail(.invalid_union);
+                };
+                return ctx.walk(member, v, depth + 1);
             },
             .alternatives => |possibilities| {
                 if (possibilities.len == 1) return ctx.walk(&possibilities[0], v, depth + 1);
