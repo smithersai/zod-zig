@@ -8,6 +8,9 @@ const Json = std.json.Value;
 pub const Length = struct {
     min: usize = 0,
     max: usize = std.math.maxInt(usize),
+    /// Zod 4.6.7 counts code points. Adapters for JavaScript .length
+    /// checks can opt into UTF-16 units per string. Arrays count items.
+    string_unit: enum { code_point, utf16 } = .code_point,
 };
 
 pub const Numeric = struct {
@@ -151,6 +154,16 @@ pub fn safeParse(allocator: Allocator, schema: *const Schema, source: Text, opti
     return .{ .arena = arena, .outcome = .{ .success = output } };
 }
 
+fn utf16Length(text: Text) error{InvalidJson}!usize {
+    const view = std.unicode.Utf8View.init(text) catch return error.InvalidJson;
+    var it = view.iterator();
+    var units: usize = 0;
+    while (it.nextCodepoint()) |cp| {
+        units += if (cp > 0xffff) @as(usize, 2) else 1;
+    }
+    return units;
+}
+
 fn numeric(v: Json) ?f64 {
     const x: f64 = switch (v) {
         .float => |f| f,
@@ -290,7 +303,10 @@ const Context = struct {
             .nullable => |inner| if (v != .null) return ctx.walk(inner, v, depth + 1),
             .string => |bounds| {
                 if (v != .string) return ctx.fail(.invalid_type);
-                const n = std.unicode.utf8CountCodepoints(v.string) catch return error.InvalidJson;
+                const n = switch (bounds.string_unit) {
+                    .code_point => std.unicode.utf8CountCodepoints(v.string) catch return error.InvalidJson,
+                    .utf16 => try utf16Length(v.string),
+                };
                 try ctx.length(n, bounds);
             },
             .number => |spec| {

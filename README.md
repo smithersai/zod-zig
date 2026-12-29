@@ -116,7 +116,12 @@ them. Fields are checked in declaration order.
   issue. Full issue lists, translated messages and union branch details
   are outside the API. Multi-branch unions return the first success or a
   summarized `invalid_union`. A single branch preserves its own issue.
-- String bounds count Unicode code points. Numeric checks use finite
+- String bounds count Unicode code points by default, as in Zod 4.6.7.
+  When adapting a JavaScript `value.length` check, use
+  `.{ .string = .{ .max = 1, .string_unit = .utf16 } }`. This accepts
+  `"é"` and rejects `"🚀"`, which takes two UTF-16 units. The default
+  accepts both. Array bounds always count items.
+- Numeric checks use finite
   double precision. The integer constraint accepts the inclusive range
   from −9,007,199,254,740,991 to 9,007,199,254,740,991. For exact larger
   identifiers, use strings. Do not rely on JSON key order or number

@@ -211,3 +211,22 @@ test "a short list retains the path to a rejected member" {
     try t.expectEqualStrings("name", issue.path[1].key);
     try rejects(&arr, "[]", .too_small);
 }
+
+test "UTF-16 length is explicit per string and preserves nested issue paths" {
+    const one = z.Schema{ .string = .{ .min = 1, .max = 1, .string_unit = .utf16 } };
+    const two = z.Schema{ .string = .{ .min = 2, .max = 2, .string_unit = .utf16 } };
+    try accepts(&one, "\"é\"");
+    try accepts(&one, "\"\\uffff\"");
+    try rejects(&one, "\"🚀\"", .too_big);
+    try rejects(&two, "\"a\"", .too_small);
+    try accepts(&two, "\"\\ud800\\udc00\"");
+    try accepts(&two, "\"e\\u0301\"");
+    try accepts(&two, "\"🚀\"");
+    try rejects(&two, "\"a🚀\"", .too_big);
+    const list = z.Schema{ .array = .{ .item = &one, .length = .{ .max = 2 } } };
+    var result = try z.safeParse(t.allocator, &list, "[\"x\",\"🚀\"]", .{});
+    defer result.deinit();
+    try t.expectEqual(z.Code.too_big, result.outcome.failure.code);
+    try t.expectEqual(1, result.outcome.failure.path[0].index);
+    try accepts(&.{ .string = .{ .max = 1 } }, "\"🚀\"");
+}
